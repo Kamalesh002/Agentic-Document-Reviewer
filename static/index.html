@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agentic Document Review — Weeks 1–3</title>
+    <meta name="description" content="Multi-agent AI document review system demonstrating prompt engineering, LangGraph workflow, and structured output through Week 3.">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --bg-dark: #07070d;
+            --bg-card: rgba(16, 16, 26, 0.65);
+            --bg-card-hover: rgba(20, 20, 35, 0.75);
+            --glass-border: rgba(255, 255, 255, 0.07);
+            --glass-glow: rgba(99, 130, 255, 0.18);
+            --accent-1: #6366f1;
+            --accent-2: #8b5cf6;
+            --accent-3: #a78bfa;
+            --accent-cyan: #22d3ee;
+            --accent-success: #10b981;
+            --accent-warning: #f59e0b;
+            --accent-danger: #ef4444;
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --text-dim: #475569;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ── Animated Background ── */
+        .bg-gradient {
+            position: fixed; inset: 0; z-index: -1;
+            background:
+                radial-gradient(ellipse 80% 60% at 15% 15%, rgba(99,102,241,.18) 0%, transparent 55%),
+                radial-gradient(ellipse 70% 50% at 85% 75%, rgba(139,92,246,.12) 0%, transparent 55%),
+                radial-gradient(ellipse 60% 40% at 50% 50%, rgba(34,211,238,.06) 0%, transparent 60%);
+            animation: bgShift 25s ease-in-out infinite alternate;
+        }
+        @keyframes bgShift {
+            0%   { opacity: 1; transform: scale(1) rotate(0deg); }
+            100% { opacity: .85; transform: scale(1.08) rotate(.5deg); }
+        }
+
+        /* ── Glassmorphism ── */
+        .glass {
+            background: var(--bg-card);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+            box-shadow: 0 8px 32px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.04);
+            transition: border-color .3s, box-shadow .3s;
+        }
+        .glass:hover {
+            border-color: var(--glass-glow);
+            box-shadow: 0 8px 32px rgba(0,0,0,.45), 0 0 28px var(--glass-glow), inset 0 1px 0 rgba(255,255,255,.04);
+        }
+
+        /* ── Header ── */
+        .header {
+            padding: 20px 28px;
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 1px solid var(--glass-border);
+            position: sticky; top: 0; z-index: 50;
+            background: rgba(7,7,13,.85);
+            backdrop-filter: blur(18px);
+        }
+        .header-left { display: flex; align-items: center; gap: 14px; }
+        .header h1 {
+            font-size: 1.35rem; font-weight: 700;
+            background: linear-gradient(135deg, var(--accent-1), var(--accent-cyan));
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        .week-badge {
+            padding: 4px 12px; border-radius: 20px; font-size: .7rem; font-weight: 600;
+            letter-spacing: .5px; text-transform: uppercase;
+            background: rgba(99,102,241,.15); color: var(--accent-3);
+            border: 1px solid rgba(99,102,241,.25);
+        }
+        .status-row { display: flex; align-items: center; gap: 8px; font-size: .8rem; color: var(--text-secondary); }
+        .dot {
+            width: 7px; height: 7px; border-radius: 50%; background: var(--accent-success);
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+        /* ── Container ── */
+        .container { max-width: 1560px; margin: 0 auto; padding: 24px; }
+
+        /* ── Input Section ── */
+        .input-section { margin-bottom: 24px; }
+        .input-section .glass { padding: 28px; }
+        .input-title {
+            font-size: .95rem; font-weight: 600; margin-bottom: 16px;
+            display: flex; align-items: center; gap: 10px;
+        }
+        .input-title span { font-size: 1.1rem; }
+
+        textarea {
+            width: 100%; min-height: 140px; resize: vertical;
+            background: rgba(255,255,255,.04); border: 1px solid var(--glass-border);
+            border-radius: 10px; color: var(--text-primary);
+            font-family: 'Inter', sans-serif; font-size: .88rem; line-height: 1.65;
+            padding: 14px; transition: border-color .25s;
+        }
+        textarea:focus { outline: none; border-color: var(--accent-1); }
+        textarea::placeholder { color: var(--text-dim); }
+
+        .controls { display: flex; gap: 14px; margin-top: 14px; flex-wrap: wrap; align-items: flex-end; }
+        .control-group { flex: 1; min-width: 160px; }
+        .control-label {
+            display: block; font-size: .75rem; font-weight: 500;
+            color: var(--text-secondary); margin-bottom: 5px; letter-spacing: .3px;
+        }
+        select {
+            width: 100%; padding: 10px 12px;
+            background: rgba(255,255,255,.05); border: 1px solid var(--glass-border);
+            border-radius: 8px; color: var(--text-primary); font-size: .85rem;
+            cursor: pointer; transition: border-color .2s;
+        }
+        select:focus { outline: none; border-color: var(--accent-1); }
+        option { background: #1a1a2e; }
+
+        .btn {
+            padding: 12px 28px; border: none; border-radius: 10px;
+            font-size: .88rem; font-weight: 600; cursor: pointer;
+            transition: all .3s ease; display: inline-flex;
+            align-items: center; gap: 8px; white-space: nowrap;
+        }
+        .btn:disabled { opacity: .45; cursor: not-allowed; }
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+            color: #fff; min-width: 200px; justify-content: center;
+        }
+        .btn-primary:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 24px rgba(99,102,241,.4);
+        }
+
+        /* ── Main Grid ── */
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 340px;
+            gap: 20px;
+        }
+        @media (max-width: 1350px) {
+            .main-grid { grid-template-columns: 1fr 1fr; }
+            .critique-col { grid-column: 1 / -1; }
+        }
+        @media (max-width: 860px) {
+            .main-grid { grid-template-columns: 1fr; }
+        }
+
+        /* ── Panels ── */
+        .panel { padding: 22px; min-height: 380px; display: flex; flex-direction: column; }
+        .panel-head {
+            display: flex; justify-content: space-between; align-items: center;
+            padding-bottom: 12px; margin-bottom: 14px;
+            border-bottom: 1px solid var(--glass-border);
+        }
+        .panel-title {
+            font-size: .78rem; font-weight: 600; text-transform: uppercase;
+            letter-spacing: .6px; color: var(--text-secondary);
+        }
+        .badge {
+            padding: 3px 10px; border-radius: 20px; font-size: .7rem; font-weight: 500;
+            background: rgba(99,102,241,.18); color: var(--accent-1);
+        }
+        .badge.success { background: rgba(16,185,129,.15); color: var(--accent-success); }
+        .badge.warning { background: rgba(245,158,11,.15); color: var(--accent-warning); }
+        .badge.danger  { background: rgba(239,68,68,.15); color: var(--accent-danger); }
+
+        .panel-body {
+            flex: 1; font-size: .88rem; line-height: 1.65;
+            color: var(--text-primary); white-space: pre-wrap; word-wrap: break-word;
+            max-height: 520px; overflow-y: auto;
+        }
+        .panel-body::-webkit-scrollbar { width: 6px; }
+        .panel-body::-webkit-scrollbar-track { background: rgba(255,255,255,.03); border-radius: 3px; }
+        .panel-body::-webkit-scrollbar-thumb { background: var(--glass-border); border-radius: 3px; }
+
+        /* ── Markdown Styling ── */
+        .md h1 { font-size: 1.4rem; margin-bottom: 10px; color: var(--accent-1); }
+        .md h2 { font-size: 1.15rem; margin: 18px 0 8px; color: var(--accent-2); }
+        .md h3 { font-size: .95rem; margin: 14px 0 6px; color: var(--text-secondary); font-weight: 600; }
+        .md ul, .md ol { margin-left: 18px; margin-bottom: 10px; }
+        .md li { margin-bottom: 3px; }
+        .md strong { color: var(--accent-3); }
+        .md table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: .84rem; }
+        .md th, .md td { padding: 7px 10px; border: 1px solid var(--glass-border); text-align: left; }
+        .md th { background: rgba(255,255,255,.04); color: var(--text-secondary); font-weight: 600; }
+
+        /* ── Critique Panel ── */
+        .score-ring {
+            width: 110px; height: 110px; margin: 0 auto 14px; position: relative;
+        }
+        .score-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+        .score-ring circle {
+            fill: none; stroke-width: 6; stroke-linecap: round;
+        }
+        .ring-bg { stroke: rgba(255,255,255,.06); }
+        .ring-fg { transition: stroke-dashoffset .8s ease, stroke .4s; }
+        .score-number {
+            position: absolute; inset: 0;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 1.8rem; font-weight: 800;
+        }
+        .score-label { text-align: center; font-size: .78rem; color: var(--text-muted); margin-bottom: 18px; }
+
+        .revision-bar {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 10px 14px; margin-bottom: 16px;
+            background: rgba(255,255,255,.03); border-radius: 8px;
+        }
+        .revision-bar-label { font-size: .82rem; color: var(--text-secondary); }
+        .revision-bar-value { font-size: .82rem; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+        .rev-dot { width: 7px; height: 7px; border-radius: 50%; }
+
+        .critique-section { margin-bottom: 16px; }
+        .critique-heading {
+            font-size: .7rem; font-weight: 600; text-transform: uppercase;
+            letter-spacing: .5px; color: var(--text-secondary); margin-bottom: 8px;
+        }
+        .critique-list { list-style: none; }
+        .critique-list li {
+            padding: 7px 11px; margin-bottom: 5px;
+            background: rgba(255,255,255,.03); border-radius: 6px;
+            font-size: .82rem; border-left: 3px solid var(--accent-warning);
+            line-height: 1.45;
+        }
+        .critique-list.suggest li { border-left-color: var(--accent-1); }
+        .critique-empty { font-size: .82rem; color: var(--text-dim); font-style: italic; }
+
+        .status-pill {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 6px 14px; border-radius: 20px; font-size: .78rem; font-weight: 600;
+            margin-top: 14px;
+        }
+        .status-pill.pass { background: rgba(16,185,129,.12); color: var(--accent-success); border: 1px solid rgba(16,185,129,.25); }
+        .status-pill.fail { background: rgba(239,68,68,.12); color: var(--accent-danger); border: 1px solid rgba(239,68,68,.25); }
+        .status-pill.maxrev { background: rgba(245,158,11,.12); color: var(--accent-warning); border: 1px solid rgba(245,158,11,.25); }
+
+        /* ── Empty / Loading States ── */
+        .empty {
+            flex: 1; display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            color: var(--text-dim); text-align: center; gap: 10px; padding: 30px;
+        }
+        .empty-icon { font-size: 2.6rem; opacity: .45; }
+
+        .spinner-wrap {
+            position: absolute; inset: 0; z-index: 10;
+            background: rgba(7,7,13,.82); backdrop-filter: blur(6px);
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center; gap: 14px;
+            border-radius: 16px;
+        }
+        .spinner {
+            width: 38px; height: 38px;
+            border: 3px solid rgba(255,255,255,.08);
+            border-top-color: var(--accent-1);
+            border-radius: 50%; animation: spin .9s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .spinner-text { font-size: .82rem; color: var(--text-secondary); }
+
+        /* ── Utility ── */
+        .hidden { display: none !important; }
+        .relative { position: relative; }
+    </style>
+</head>
+<body>
+    <div class="bg-gradient"></div>
+
+    <!-- ── Header ── -->
+    <header class="header">
+        <div class="header-left">
+            <h1>Agentic Document Review</h1>
+            <span class="week-badge">Weeks 1 – 3</span>
+        </div>
+        <div class="status-row">
+            <span class="dot" id="healthDot"></span>
+            <span id="healthText">Connecting…</span>
+        </div>
+    </header>
+
+    <div class="container">
+
+        <!-- ── Input Section ── -->
+        <section class="input-section">
+            <div class="glass">
+                <div class="input-title"><span>📝</span> Paste Your Raw Notes</div>
+                <textarea id="rawInput" placeholder="Paste messy meeting notes, bullet points, or any unstructured text here…"></textarea>
+                <div class="controls">
+                    <div class="control-group">
+                        <label class="control-label">Document Type</label>
+                        <select id="docType">
+                            <option value="meeting_minutes">Meeting Minutes</option>
+                            <option value="report">Report</option>
+                            <option value="memo">Memo</option>
+                            <option value="proposal">Proposal</option>
+                            <option value="prd">PRD</option>
+                        </select>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label">Max Revisions</label>
+                        <select id="maxRev">
+                            <option value="1">1 (Quick)</option>
+                            <option value="2">2 (Fast)</option>
+                            <option value="3" selected>3 (Balanced)</option>
+                            <option value="4">4 (Thorough)</option>
+                            <option value="5">5 (Maximum)</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary" id="submitBtn" onclick="submitDocument()">
+                        🚀 Generate Document
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── Results Grid ── -->
+        <div class="main-grid hidden" id="resultsGrid">
+
+            <!-- Raw Notes Panel -->
+            <div class="glass panel">
+                <div class="panel-head">
+                    <span class="panel-title">Source Notes</span>
+                    <span class="badge">Input</span>
+                </div>
+                <div class="panel-body" id="rawPanel">
+                    <div class="empty"><div class="empty-icon">📝</div><div>Waiting for input…</div></div>
+                </div>
+            </div>
+
+            <!-- AI Draft Panel -->
+            <div class="glass panel relative">
+                <div class="panel-head">
+                    <span class="panel-title">AI Draft</span>
+                    <span class="badge" id="draftBadge">Processing</span>
+                </div>
+                <div class="panel-body md" id="draftPanel">
+                    <div class="empty"><div class="empty-icon">🤖</div><div>AI is drafting…</div></div>
+                </div>
+                <div class="spinner-wrap" id="draftSpinner">
+                    <div class="spinner"></div>
+                    <div class="spinner-text">Writer → Critic loop running…</div>
+                </div>
+            </div>
+
+            <!-- Critique Panel -->
+            <div class="glass panel critique-col" id="critiquePanel">
+                <div class="panel-head">
+                    <span class="panel-title">Critique &amp; Score</span>
+                    <span class="badge" id="critiqueBadge">Structured JSON</span>
+                </div>
+
+                <!-- Score Ring -->
+                <div id="scoreSection" class="hidden">
+                    <div class="score-ring">
+                        <svg viewBox="0 0 120 120">
+                            <circle class="ring-bg" cx="60" cy="60" r="52"/>
+                            <circle class="ring-fg" id="ringFg" cx="60" cy="60" r="52"
+                                    stroke-dasharray="326.73" stroke-dashoffset="326.73"/>
+                        </svg>
+                        <div class="score-number" id="scoreNum">—</div>
+                    </div>
+                    <div class="score-label">Quality Score (0–100)</div>
+                </div>
+
+                <!-- Revision Bar -->
+                <div class="revision-bar">
+                    <span class="revision-bar-label">Revision Cycle</span>
+                    <div class="revision-bar-value">
+                        <span class="rev-dot" id="revDot" style="background:var(--accent-success)"></span>
+                        <span id="revText">— / —</span>
+                    </div>
+                </div>
+
+                <!-- Critique Details -->
+                <div id="critiqueDetails" class="hidden">
+                    <div class="critique-section">
+                        <div class="critique-heading">Missing / Flagged Elements</div>
+                        <ul class="critique-list" id="missingList">
+                            <li class="critique-empty">None detected</li>
+                        </ul>
+                    </div>
+                    <div class="critique-section">
+                        <div class="critique-heading">Suggestions</div>
+                        <ul class="critique-list suggest" id="suggestList">
+                            <li class="critique-empty">None at this time</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Status Pill -->
+                <div style="text-align:center" id="statusPillWrap" class="hidden"></div>
+
+                <!-- Processing Placeholder -->
+                <div class="empty" id="critiqueEmpty">
+                    <div class="spinner"></div>
+                    <div style="margin-top:8px; color:var(--text-dim)">Agents processing…</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API = window.location.origin;
+
+        /* ── Health Check ── */
+        fetch(`${API}/health`)
+            .then(r => r.ok ? r.json() : Promise.reject())
+            .then(() => {
+                document.getElementById('healthText').textContent = 'System Ready';
+                document.getElementById('healthDot').style.background = 'var(--accent-success)';
+            })
+            .catch(() => {
+                document.getElementById('healthText').textContent = 'Server Offline';
+                document.getElementById('healthDot').style.background = 'var(--accent-danger)';
+            });
+
+        /* ── Submit ── */
+        async function submitDocument() {
+            const raw = document.getElementById('rawInput').value.trim();
+            if (!raw || raw.length < 10) { alert('Please enter at least 10 characters.'); return; }
+
+            const docType = document.getElementById('docType').value;
+            const maxRev = parseInt(document.getElementById('maxRev').value);
+
+            // Show grid & loading
+            document.getElementById('resultsGrid').classList.remove('hidden');
+            document.getElementById('draftSpinner').classList.remove('hidden');
+            document.getElementById('critiqueEmpty').classList.remove('hidden');
+            document.getElementById('scoreSection').classList.add('hidden');
+            document.getElementById('critiqueDetails').classList.add('hidden');
+            document.getElementById('statusPillWrap').classList.add('hidden');
+            document.getElementById('draftBadge').textContent = 'Processing';
+            document.getElementById('draftBadge').className = 'badge';
+            document.getElementById('rawPanel').textContent = raw;
+            document.getElementById('draftPanel').innerHTML = '<div class="empty"><div class="empty-icon">🤖</div><div>AI is drafting…</div></div>';
+            document.getElementById('revText').textContent = `0 / ${maxRev}`;
+            document.getElementById('submitBtn').disabled = true;
+
+            try {
+                const res = await fetch(`${API}/documents`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ content: raw, document_type: docType, max_revisions: maxRev })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || res.statusText);
+                }
+
+                const data = await res.json();
+                loadResult(data.document_id);
+
+            } catch (e) {
+                alert('Error: ' + e.message);
+                document.getElementById('draftSpinner').classList.add('hidden');
+                document.getElementById('critiqueEmpty').classList.add('hidden');
+            } finally {
+                document.getElementById('submitBtn').disabled = false;
+            }
+        }
+
+        /* ── Load Result ── */
+        async function loadResult(docId) {
+            try {
+                const res = await fetch(`${API}/documents/${docId}`);
+                if (!res.ok) throw new Error('Failed to load');
+                const d = await res.json();
+                renderResult(d);
+            } catch (e) {
+                alert('Error loading result: ' + e.message);
+            }
+        }
+
+        /* ── Render ── */
+        function renderResult(d) {
+            // Hide loaders
+            document.getElementById('draftSpinner').classList.add('hidden');
+            document.getElementById('critiqueEmpty').classList.add('hidden');
+
+            // Raw panel
+            document.getElementById('rawPanel').textContent = d.raw_input || '';
+
+            // Draft
+            if (d.current_draft) {
+                document.getElementById('draftPanel').innerHTML = md(d.current_draft);
+            }
+
+            // Draft badge
+            const badge = document.getElementById('draftBadge');
+            if (d.status === 'awaiting_approval') { badge.textContent = 'Passed'; badge.className = 'badge success'; }
+            else if (d.status === 'max_revisions_reached') { badge.textContent = 'Max Revisions'; badge.className = 'badge warning'; }
+            else { badge.textContent = d.status; badge.className = 'badge'; }
+
+            // Revisions
+            const rev = d.revision_count || 0;
+            const maxR = d.max_revisions || 3;
+            document.getElementById('revText').textContent = `${rev} / ${maxR}`;
+            const dot = document.getElementById('revDot');
+            dot.style.background = rev >= maxR ? 'var(--accent-danger)' : rev >= maxR - 1 ? 'var(--accent-warning)' : 'var(--accent-success)';
+
+            // Critique
+            if (d.critique) {
+                document.getElementById('scoreSection').classList.remove('hidden');
+                document.getElementById('critiqueDetails').classList.remove('hidden');
+
+                const score = d.critique.score || 0;
+                const numEl = document.getElementById('scoreNum');
+                numEl.textContent = score;
+                numEl.style.color = score >= 90 ? 'var(--accent-success)' : score >= 70 ? 'var(--accent-warning)' : 'var(--accent-danger)';
+
+                // Animate ring
+                const circ = 2 * Math.PI * 52; // ~326.73
+                const offset = circ - (circ * score / 100);
+                const ring = document.getElementById('ringFg');
+                ring.style.stroke = score >= 90 ? 'var(--accent-success)' : score >= 70 ? 'var(--accent-warning)' : 'var(--accent-danger)';
+                ring.style.strokeDashoffset = offset;
+
+                // Missing
+                const ml = document.getElementById('missingList');
+                if (d.critique.missing_elements && d.critique.missing_elements.length) {
+                    ml.innerHTML = d.critique.missing_elements.map(e => `<li>${esc(e)}</li>`).join('');
+                } else {
+                    ml.innerHTML = '<li class="critique-empty">No issues detected ✓</li>';
+                }
+
+                // Suggestions
+                const sl = document.getElementById('suggestList');
+                if (d.critique.improvement_suggestions && d.critique.improvement_suggestions.length) {
+                    sl.innerHTML = d.critique.improvement_suggestions.map(s => `<li>${esc(s)}</li>`).join('');
+                } else {
+                    sl.innerHTML = '<li class="critique-empty">No suggestions ✓</li>';
+                }
+            }
+
+            // Status pill
+            const pw = document.getElementById('statusPillWrap');
+            pw.classList.remove('hidden');
+            if (d.status === 'awaiting_approval') {
+                pw.innerHTML = '<div class="status-pill pass">✓ Critique Passed — Ready for Human Review (Week 4)</div>';
+            } else if (d.status === 'max_revisions_reached') {
+                pw.innerHTML = '<div class="status-pill maxrev">⚠ Max Revisions Reached — Manual Review Needed</div>';
+            } else {
+                pw.innerHTML = `<div class="status-pill fail">Status: ${esc(d.status)}</div>`;
+            }
+        }
+
+        /* ── Markdown → HTML (lightweight) ── */
+        function md(text) {
+            if (!text) return '';
+            return text
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+                .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+                .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+                .replace(/\*(.+?)\*/g, '<em>$1</em>')
+                .replace(/^\|(.+)\|$/gm, (match) => {
+                    const cells = match.split('|').filter(c => c.trim() !== '');
+                    if (cells.every(c => /^[\s\-:]+$/.test(c))) return '';
+                    const tag = 'td';
+                    return '<tr>' + cells.map(c => `<${tag}>${c.trim()}</${tag}>`).join('') + '</tr>';
+                })
+                .replace(/(<tr>.*<\/tr>\n?)+/g, '<table>$&</table>')
+                .replace(/^[\-\*] (.+)$/gm, '<li>$1</li>')
+                .replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>')
+                .replace(/^\d+\. (.+)$/gm, '<li>$1</li>')
+                .replace(/\n{2,}/g, '<br><br>')
+                .replace(/\n/g, '<br>');
+        }
+
+        function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+        /* ── Allow Enter in textarea without submit ── */
+    </script>
+</body>
+</html>
